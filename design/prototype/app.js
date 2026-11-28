@@ -227,7 +227,7 @@ document.addEventListener('click',event=>{
  case 'anchor':state.reading=Number(el.dataset.sec);seek(state.reading);state.playing=true;currentSentence();notify('已定位到原句，演示重听进度。');break;
  case 'current':currentSentence();break;
  case 'language':state.language=el.dataset.language;render();break;
- case 'follow':state.follow=!state.follow;render();break;
+ case 'follow':state.follow=!state.follow;render();if(state.follow)$('.sentence.current')?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});break;
  case 'focus':state.focus=!state.focus;render();break;
  case 'filter':state.filter=el.dataset.filter;render();break;
  case 'subscribe':{const id=el.dataset.show;if(state.subscriptions.includes(id)){state.subscriptions=state.subscriptions.filter(x=>x!==id);notify('已取消示例订阅。');}else{state.subscriptions.push(id);notify('已添加到我的节目。');}render();break;}
