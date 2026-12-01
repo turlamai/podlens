@@ -12,6 +12,7 @@
          racket/list
          racket/match
          racket/port
+         racket/path
          racket/string)
 
 (provide current-request-custodian
@@ -166,6 +167,22 @@
 ;; Returns (values code bytes-written). Raises on network failure only;
 ;; non-200 responses still write nothing and return the code.
 (define (http-download-file url-string dest-path [on-progress (lambda (_a _b) (void))])
+  ;; Stage on the destination filesystem. A cancelled or failed request
+  ;; must never expose partial bytes under the final cache/installer name.
+  (define dest (path->complete-path dest-path))
+  (define tmp (make-temporary-file "podlens-download-~a.part" #f (path-only dest)))
+  (dynamic-wind
+   void
+   (lambda ()
+     (define-values (code written)
+       (http-download-to-temp url-string tmp on-progress))
+     (when (equal? code 200)
+       (rename-file-or-directory tmp dest #t))
+     (values code written))
+   (lambda ()
+     (when (file-exists? tmp) (delete-file tmp)))))
+
+(define (http-download-to-temp url-string dest-path on-progress)
   ;; release assets answer with a 30x to their CDN — chase up to
   ;; redirect-hop-limit hops, mirroring http-get-bytes; a 30x back to the
   ;; same url (Podscribe's attribution edge) is retried, not chased
@@ -231,4 +248,8 @@
           #:mode 'binary)
         (close-input-port body-port)
         (with-handlers ([exn:fail? void]) (http-conn-close! conn))
+        (when (and (exact-nonnegative-integer? total) (< written total))
+          (error 'http-download-file "incomplete download: received ~a of ~a bytes" written total))
+        (when (> written last-reported)
+          (on-progress written total))
         (values code written))))
