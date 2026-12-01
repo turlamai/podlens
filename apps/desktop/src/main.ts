@@ -79,8 +79,9 @@ const scrollPositions: Record<string, number> = {};
 
 function render(): void {
   const focused = document.activeElement as HTMLElement | null;
-  const focusKey = focused?.dataset ? JSON.stringify(focused.dataset) : '';
-  const focusId = focused?.id;
+  const insideApp = focused?.closest('#app');
+  const focusKey = insideApp && focused?.dataset ? JSON.stringify(focused.dataset) : '';
+  const focusId = insideApp ? focused?.id : undefined;
   const previousScroll = $('.main-scroll')?.scrollTop || 0;
   document.documentElement.classList.toggle('dark', state.dark);
   document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
