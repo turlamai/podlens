@@ -2,13 +2,8 @@
 
 ;; PodLens glaze backend (#63) — the single web UI's backend adapter.
 ;;
-;; The Racket engine (racket/) is unchanged: this module loads the
-;; production backend, drives it over real in-process RVT1 frames
-;; (backend/rvt1.rkt) and exposes every registered RPC 1:1 as a typed
-;; glaze route. rivet-schema.json remains the single source of the RPC
-;; contract — backend/wire-codec.rkt converts camelCase JSON DTOs to the
-;; schema's field-ordered wire values and back, and
-;; scripts/check-rpc-surface.py gates this route surface against it.
+;; The Glaze host invokes the domain directly, without an RVT1 pipe.
+;; The existing schema-driven DTO codec preserves the public JSON contract.
 ;;
 ;; Carrier decision (#63, declared on the issue): production runs glaze's
 ;; first-class HTTP adapter on 127.0.0.1 with a per-launch token. The
@@ -54,7 +49,6 @@
          ;; embeds the engine for packaged builds (a runtime dynamic-require
          ;; cannot resolve source paths inside the distribution).
          (prefix-in engine: "../racket/backend.rkt")
-         "rvt1.rkt"
          "wire-codec.rkt")
 
 ;; The route list schema tooling reads (glaze.rktd points here).
@@ -105,8 +99,7 @@
 (define engine-events
   '("notify" "job-progress" "episodes-changed" "open-url" "update-available"))
 
-(set-event-handler!
- (lambda (payload)
+(define (relay-engine-event! payload)
    (match payload
      [(list name data)
       #:when (and (string? name) (member name engine-events))
@@ -115,7 +108,7 @@
         ;; links); the web UI never navigates the app window away.
         (host-open-external! (format "~a" data)))
       (bus-broadcast! bus (string->symbol name) (json-safe data))]
-     [_ (bus-broadcast! bus 'engine-event (json-safe payload))])))
+     [_ (bus-broadcast! bus 'engine-event (json-safe payload))]))
 
 ;; ---- typed RPC surface (1:1 with rivet-schema.json) ----------------------
 ;; Structured DTOs (records/lists) ride GValue at the transport boundary;
@@ -656,8 +649,8 @@
 
 (define (start-engine!)
   (unless engine-started?
-    (set-rvt1-call! rvt1-call)
-    (start-rvt1! engine:start/ports)
+    (engine:start-direct! relay-engine-event!)
+    (set-rvt1-call! engine:direct-call)
     (set! engine-started? #t)))
 
 (module+ main
