@@ -82,7 +82,6 @@
         (define-values (code written)
           (http-download-file url dest on-progress))
         (unless (= code 200)
-          (with-handlers ([exn:fail? void]) (delete-file dest))
           (error 'ensure-audio! "download failed (~a): ~a" code url))
         (episode-set-download! id (path->string dest) written)
         (path->string dest))))
@@ -101,7 +100,6 @@
     (define-values (code written)
       (http-download-file url dest))
     (unless (= code 200)
-      (with-handlers ([exn:fail? void]) (delete-file dest))
       (error 'ensure-preview-audio! "download failed (~a): ~a" code url)))
   (path->string dest))
 
@@ -167,7 +165,10 @@
       (ensure-audio!
        episode
        (lambda (d t)
-         (define pct (inexact->exact (floor (* 30 (/ (min d (max t 1)) (max t 1))))))
+         (define pct
+           (if (and (number? t) (> t 0))
+               (inexact->exact (floor (* 30 (/ (min d t) t))))
+               0))
          (on-progress (+ 5 pct) "downloading audio"))))
     (on-progress 35 "audio ready")
     (define chunks (chunk-audio! cfg audio))

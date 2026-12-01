@@ -39,6 +39,10 @@
 (define (response-for path)
   (define n (hash-ref hits path 0))
   (cond
+    [(equal? path "/short")
+     #"HTTP/1.1 200 OK\r\nContent-Length: 1024\r\nConnection: close\r\n\r\npartial"]
+    [(equal? path "/unknown-length")
+     (bytes-append #"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" audio-bytes)]
     [(equal? path "/chain")
      (string->bytes/latin-1
       (string-append "HTTP/1.1 302 Found\r\nLocation: " base-url "/hop2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))]
@@ -117,6 +121,40 @@
   (check-equal? code 302)
   (check-equal? written 0)
   (delete-file dest))
+
+(test-case "interrupted download preserves existing destination and cleans staging"
+  (define dir (make-temporary-file "pl-atomic-~a" 'directory))
+  (dynamic-wind
+   void
+   (lambda ()
+     (define dest (build-path dir "audio.bin"))
+     (call-with-output-file dest (lambda (out) (write-bytes #"existing" out)) #:mode 'binary)
+     (check-exn exn:fail?
+                (lambda () (http-download-file (string-append base-url "/short") dest)))
+     (check-equal? (file->bytes dest) #"existing")
+     (check-equal? (directory-list dir) (list (string->path "audio.bin")))
+     (define-values (code written)
+       (http-download-file (string-append base-url "/final") dest))
+     (check-equal? code 200)
+     (check-equal? written (bytes-length audio-bytes))
+     (check-equal? (file->bytes dest) audio-bytes))
+   (lambda () (delete-directory/files dir))))
+
+(test-case "unknown-length download reports final progress and commits"
+  (define dir (make-temporary-file "pl-unknown-~a" 'directory))
+  (dynamic-wind
+   void
+   (lambda ()
+     (define dest (build-path dir "audio.bin"))
+     (define progress '())
+     (define-values (code written)
+       (http-download-file (string-append base-url "/unknown-length") dest
+                           (lambda (done total) (set! progress (cons (list done total) progress)))))
+     (check-equal? code 200)
+     (check-equal? written (bytes-length audio-bytes))
+     (check-equal? (file->bytes dest) audio-bytes)
+     (check-equal? (car progress) (list written #f)))
+   (lambda () (delete-directory/files dir))))
 
 (with-handlers ([exn:fail? void])
   (custodian-shutdown-all server-cust))
