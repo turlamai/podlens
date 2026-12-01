@@ -21,6 +21,7 @@
          http-get-bytes
          http-get-string
          http-post-json-bytes
+         http-post-bytes
          http-download-file
          split-url
          http-user-agent
@@ -157,10 +158,13 @@
   (values code headers (bytes->string/utf-8 body)))
 
 ;; POST a JSON body. → (values status headers body-bytes)
-(define (http-post-json-bytes url-string json-bytes headers)
+(define (http-post-bytes url-string body content-type headers)
   (request-once "POST" url-string
-                (append (list "Content-Type: application/json") headers)
-                json-bytes))
+                (append (list (format "Content-Type: ~a" content-type)) headers)
+                body))
+
+(define (http-post-json-bytes url-string json-bytes headers)
+  (http-post-bytes url-string json-bytes "application/json" headers))
 
 ;; Stream a download to dest-path. on-progress is called as
 ;; (on-progress done-bytes total-bytes-or-#f) at most every 256 KiB.
