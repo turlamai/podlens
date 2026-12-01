@@ -53,6 +53,7 @@
          (prefix-in upd: "update.rkt"))
 
 (provide start
+         start-direct! direct-call
          start/ports
          app-version
          domain:health
@@ -104,6 +105,11 @@
 ;; ---- managers --------------------------------------------------------------
 
 (define current-config (make-parameter #f))
+(define direct-context (box #f))
+(define current-event-sink (make-parameter #f))
+(define (emit-event name legacy data)
+  (define sink (current-event-sink))
+  (if sink (sink (list name data)) (legacy data)))
 (define current-jobs (make-parameter #f))
 
 (define (config!)
@@ -134,7 +140,7 @@
 (define (domain:feed-add url)
   (define parsed (fetch-feed (string-trim url)))
   (define id (feed-add! (string-trim url) parsed))
-  (episodes-changed id)
+  (emit-event "episodes-changed" episodes-changed id)
   id)
 
 (define-rpc (feed-remove [id String] : Bool)
@@ -169,7 +175,7 @@
   (define parsed (fetch-feed (hash-ref f 'url)))
   (feed-add! (hash-ref f 'url) parsed)
   (define added (- (length (episodes-for-feed id)) before))
-  (episodes-changed id)
+  (emit-event "episodes-changed" episodes-changed id)
   added)
 
 (define-rpc (feed-refresh-all : Int64)
@@ -309,7 +315,7 @@
               (lambda (progress)
                 (define n (run-transcribe! (cfg!) e
                                            (lambda (p m) (progress p m))))
-                (notify (tr (lang!) 'transcribed n)))))
+                (emit-event "notify" notify (tr (lang!) 'transcribed n)))))
 
 (define-rpc (episode-translate [id String] : String)
   (domain:episode-translate id))
@@ -321,7 +327,7 @@
               (lambda (progress)
                 (define n (run-translate! (cfg!) e
                                           (lambda (p m) (progress p m))))
-                (notify (tr (lang!) 'translated n)))))
+                (emit-event "notify" notify (tr (lang!) 'translated n)))))
 
 (define-rpc (episode-summarize [id String] : String)
   (domain:episode-summarize id))
@@ -332,7 +338,7 @@
   (job-start! (current-jobs) "summarize" id
               (lambda (progress)
                 (run-summarize! (cfg!) e (lambda (p m) (progress p m)))
-                (notify (tr (lang!) 'summarized)))))
+                (emit-event "notify" notify (tr (lang!) 'summarized)))))
 
 (define-rpc (episode-remove-audio [id String] : Bool)
   (domain:episode-remove-audio id))
@@ -358,7 +364,7 @@
   (job-start! (current-jobs) "pipeline" id
               (lambda (progress)
                 (run-pipeline! (cfg!) e (lambda (p m) (progress p m)))
-                (notify (tr (lang!) 'pipelined)))))
+                (emit-event "notify" notify (tr (lang!) 'pipelined)))))
 
 ;; What a pipeline run would cost (sentence/char counts for the BYOK bill).
 ;; Returns a JSON object; empty string when the episode does not exist.
@@ -565,7 +571,7 @@
                        (void) (void) (void) (void) (void)))])
     (define result (upd:perform-check!))
     (when (equal? (hash-ref result 'status #f) "available")
-      (update-available (hash-ref result 'availableVersion app-version)))
+      (emit-event "update-available" update-available (hash-ref result 'availableVersion app-version)))
     (update-check->record result)))
 
 ;; Runs on a backend worker thread; the host follows progress via
@@ -595,21 +601,21 @@
   (domain:open-releases))
 
 (define (domain:open-releases)
-  (open-url upd:releases-page)
+  (emit-event "open-url" open-url upd:releases-page)
   (void))
 
 ;; ---- lifecycle --------------------------------------------------------------------------
 
-(define (init-runtime!)
+(define (init-runtime! [direct? #f])
   (ensure-data-dir!)
   (define mgr (make-config-manager))
   (define jobs (make-job-manager
                 (lambda (job-id kind pct message)
-                  (job-progress (list job-id kind (~a pct) message)))))
+                  (emit-event "job-progress" job-progress (list job-id kind (~a pct) message)))))
   (library-load!)
   (current-config mgr)
   (current-jobs jobs)
-  (state-set! version app-version))
+  (unless direct? (state-set! version app-version)))
 
 (define (start in-fd out-fd)
   (init-runtime!)
@@ -622,3 +628,66 @@
 (define (start/ports in-port out-port)
   (init-runtime!)
   (serve in-port out-port))
+
+
+;; Direct host runtime: capture initialized parameters once; every request
+;; and its worker threads inherit the same library/config/job context.
+(define direct-lock (make-semaphore 1))
+(define (start-direct! sink)
+  (call-with-semaphore direct-lock
+    (lambda ()
+      (unless (unbox direct-context)
+        (parameterize ([current-event-sink sink])
+          (init-runtime! #t)
+          (set-box! direct-context (current-parameterization)))))))
+
+(define (direct-call name . args)
+  (with-handlers ([exn:fail? (lambda (e) (values #f (exn-message e)))])
+    (call-with-semaphore direct-lock
+      (lambda ()
+        (unless (unbox direct-context) (error 'direct-call "runtime not initialized"))
+        (call-with-parameterization (unbox direct-context)
+          (lambda ()
+            (define result
+              (case (if (symbol? name) name (string->symbol name))
+                [(health) (apply domain:health args)]
+                [(feed-add) (apply domain:feed-add args)]
+                [(feed-remove) (apply domain:feed-remove args)]
+                [(feed-list) (apply domain:feed-list args)]
+                [(feed-refresh) (apply domain:feed-refresh args)]
+                [(feed-refresh-all) (apply domain:feed-refresh-all args)]
+                [(catalog-list) (apply domain:catalog-list args)]
+                [(catalog-search) (apply domain:catalog-search args)]
+                [(feed-peek) (apply domain:feed-peek args)]
+                [(preview-audio) (apply domain:preview-audio args)]
+                [(episode-list) (apply domain:episode-list args)]
+                [(episode-recent) (apply domain:episode-recent args)]
+                [(episode-download) (apply domain:episode-download args)]
+                [(episode-transcribe) (apply domain:episode-transcribe args)]
+                [(episode-translate) (apply domain:episode-translate args)]
+                [(episode-summarize) (apply domain:episode-summarize args)]
+                [(episode-remove-audio) (apply domain:episode-remove-audio args)]
+                [(episode-pipeline) (apply domain:episode-pipeline args)]
+                [(episode-estimate) (apply domain:episode-estimate args)]
+                [(episode-set-done) (apply domain:episode-set-done args)]
+                [(resume-last) (apply domain:resume-last args)]
+                [(episode-chapters) (apply domain:episode-chapters args)]
+                [(episode-transcript) (apply domain:episode-transcript args)]
+                [(episode-summary) (apply domain:episode-summary args)]
+                [(position-save) (apply domain:position-save args)]
+                [(job-status) (apply domain:job-status args)]
+                [(job-cancel) (apply domain:job-cancel args)]
+                [(settings-list) (apply domain:settings-list args)]
+                [(security-status) (apply domain:security-status args)]
+                [(ai-test) (apply domain:ai-test args)]
+                [(settings-set) (apply domain:settings-set args)]
+                [(update-check) (apply domain:update-check args)]
+                [(start-download) (apply domain:start-download args)]
+                [(update-state) (apply domain:update-state args)]
+                [(open-releases) (apply domain:open-releases args)]
+                [else (error 'direct-call "unknown operation")]))
+            ;; The existing DTO codec consumes positional record fields.
+            (values (if (member name '("update-check" "update-state" update-check update-state))
+                        (cdr (vector->list (struct->vector result)))
+                        result)
+                    #f)))))))
