@@ -142,7 +142,7 @@
 
 (define (domain:feed-refresh-all)
   (for/sum ([f (in-list (feed-all))])
-    (feed-refresh (hash-ref f 'id))))
+    (domain:feed-refresh (hash-ref f 'id))))
 
 ;; Curated discovery catalog. Rows:
 ;;   (id category title description url homepage added)
