@@ -54,7 +54,42 @@
 
 (provide start
          start/ports
-         app-version)
+         app-version
+         domain:health
+         domain:feed-add
+         domain:feed-remove
+         domain:feed-list
+         domain:feed-refresh
+         domain:feed-refresh-all
+         domain:catalog-list
+         domain:catalog-search
+         domain:feed-peek
+         domain:preview-audio
+         domain:episode-list
+         domain:episode-recent
+         domain:episode-download
+         domain:episode-transcribe
+         domain:episode-translate
+         domain:episode-summarize
+         domain:episode-remove-audio
+         domain:episode-pipeline
+         domain:episode-estimate
+         domain:episode-set-done
+         domain:resume-last
+         domain:episode-chapters
+         domain:episode-transcript
+         domain:episode-summary
+         domain:position-save
+         domain:job-status
+         domain:job-cancel
+         domain:settings-list
+         domain:security-status
+         domain:ai-test
+         domain:settings-set
+         domain:update-check
+         domain:start-download
+         domain:update-state
+         domain:open-releases)
 
 ;; ---- States / Events ------------------------------------------------------
 
