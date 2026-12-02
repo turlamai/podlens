@@ -136,15 +136,18 @@
     [kind (error 'rpc/json "unsupported type kind: ~a" kind)]))
 
 ;; ---- one RPC call, JSON in / JSON out ------------------------------------
-;; rvt1-call is injected by backend/main.rkt (avoids a module cycle: the
-;; codec must stay loadable without starting the serve thread).
+;; The domain dispatcher is injected by backend/main.rkt so the codec
+;; remains loadable without starting the application runtime.
 
-(define rvt1-call-box (box #f))
+(define domain-call-box (box #f))
 
-(define (set-rvt1-call! proc)
-  (set-box! rvt1-call-box proc))
+(define (set-domain-call! proc)
+  (set-box! domain-call-box proc))
 
-(provide set-rvt1-call!)
+;; Compatibility name for the legacy adapter regression test only.
+(define set-rvt1-call! set-domain-call!)
+
+(provide set-domain-call! set-rvt1-call!)
 
 (define (rpc/json name args)
   (define spec (rpc-spec name))
@@ -152,7 +155,7 @@
     (for/list ([a (in-list (hash-ref spec 'arguments))])
       (define key (string->symbol (kebab->camel (hash-ref a 'name))))
       (json->wire (hash-ref args key 'null) (hash-ref a 'type))))
-  (define call (unbox rvt1-call-box))
+  (define call (unbox domain-call-box))
   (unless call
     (error 'rpc/json "Domain dispatcher not started"))
   (define-values (result err) (apply call name wire-args))
