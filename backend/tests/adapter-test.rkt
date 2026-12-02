@@ -19,6 +19,7 @@
          "../wire-codec.rkt"
          "../main.rkt"
          (prefix-in engine: "../../racket/backend.rkt")
+         (prefix-in domain: "../../racket/domain.rkt")
          "../../racket/core/i18n.rkt")
 
 (define root (make-temporary-file "podlens-adapter-~a" 'directory))
@@ -32,7 +33,7 @@
 
 ;; The adapter surface must equal the schema surface (the python gate
 ;; checks the glaze route list; this checks the codec's runtime table).
-(check-equal? (length (rpc-names)) 35 "35 RPCs in rivet-schema.json")
+(check-equal? (length (rpc-names)) 35 "35 operations in domain-contract.json")
 
 ;; health: the engine's one-line status string.
 (define h (rpc/json "health" (hasheq)))
@@ -130,8 +131,8 @@
 ;; Exercise the same codec with both paths to catch DTO and scalar drift.
 (define wire-update-state (rpc/json "update-state" (hasheq)))
 (define wire-health (rpc/json "health" (hasheq)))
-(engine:start-direct! (lambda args (void)))
-(set-rvt1-call! engine:direct-call)
+(domain:start-direct! (lambda args (void)))
+(set-rvt1-call! domain:direct-call)
 (test-case "direct production transport preserves RPC contract"
   (check-equal? (rpc/json "update-state" (hasheq)) wire-update-state)
   (check-equal? (rpc/json "health" (hasheq)) wire-health)
