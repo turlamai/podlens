@@ -132,7 +132,7 @@
 (define wire-update-state (rpc/json "update-state" (hasheq)))
 (define wire-health (rpc/json "health" (hasheq)))
 (domain:start-direct! (lambda args (void)))
-(set-rvt1-call! domain:direct-call)
+(set-domain-call! domain:direct-call)
 (test-case "direct production transport preserves RPC contract"
   (check-equal? (rpc/json "update-state" (hasheq)) wire-update-state)
   (check-equal? (rpc/json "health" (hasheq)) wire-health)
