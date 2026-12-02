@@ -53,8 +53,44 @@
          (prefix-in upd: "update.rkt"))
 
 (provide start
+         start-direct! direct-call
          start/ports
-         app-version)
+         app-version
+         domain:health
+         domain:feed-add
+         domain:feed-remove
+         domain:feed-list
+         domain:feed-refresh
+         domain:feed-refresh-all
+         domain:catalog-list
+         domain:catalog-search
+         domain:feed-peek
+         domain:preview-audio
+         domain:episode-list
+         domain:episode-recent
+         domain:episode-download
+         domain:episode-transcribe
+         domain:episode-translate
+         domain:episode-summarize
+         domain:episode-remove-audio
+         domain:episode-pipeline
+         domain:episode-estimate
+         domain:episode-set-done
+         domain:resume-last
+         domain:episode-chapters
+         domain:episode-transcript
+         domain:episode-summary
+         domain:position-save
+         domain:job-status
+         domain:job-cancel
+         domain:settings-list
+         domain:security-status
+         domain:ai-test
+         domain:settings-set
+         domain:update-check
+         domain:start-download
+         domain:update-state
+         domain:open-releases)
 
 ;; ---- States / Events ------------------------------------------------------
 
@@ -69,6 +105,11 @@
 ;; ---- managers --------------------------------------------------------------
 
 (define current-config (make-parameter #f))
+(define direct-context (box #f))
+(define current-event-sink (make-parameter #f))
+(define (emit-event name legacy data)
+  (define sink (current-event-sink))
+  (if sink (sink (list name data)) (legacy data)))
 (define current-jobs (make-parameter #f))
 
 (define (config!)
@@ -85,21 +126,33 @@
 ;; ---- feeds -------------------------------------------------------------------
 
 (define-rpc (health : String)
+  (domain:health))
+
+(define (domain:health)
   (format "podlens ~a feeds=~a episodes=~a"
           app-version
           (length (feed-all))
           (length (episode-all))))
 
 (define-rpc (feed-add [url String] : String)
+  (domain:feed-add url))
+
+(define (domain:feed-add url)
   (define parsed (fetch-feed (string-trim url)))
   (define id (feed-add! (string-trim url) parsed))
-  (episodes-changed id)
+  (emit-event "episodes-changed" episodes-changed id)
   id)
 
 (define-rpc (feed-remove [id String] : Bool)
+  (domain:feed-remove id))
+
+(define (domain:feed-remove id)
   (and (feed-get id) (feed-remove! id)))
 
 (define-rpc (feed-list : (List (List String)))
+  (domain:feed-list))
+
+(define (domain:feed-list)
   (for/list ([f (in-list (feed-all))])
     (define eps (episodes-for-feed (hash-ref f 'id)))
     (define latest (and (pair? eps) (car eps)))
@@ -113,18 +166,24 @@
           (format "~a" (feed-unplayed-count (hash-ref f 'id))))))
 
 (define-rpc (feed-refresh [id String] : Int64)
+  (domain:feed-refresh id))
+
+(define (domain:feed-refresh id)
   (define f (feed-get id))
   (unless f (error 'feed-refresh "no such feed: ~a" id))
   (define before (length (episodes-for-feed id)))
   (define parsed (fetch-feed (hash-ref f 'url)))
   (feed-add! (hash-ref f 'url) parsed)
   (define added (- (length (episodes-for-feed id)) before))
-  (episodes-changed id)
+  (emit-event "episodes-changed" episodes-changed id)
   added)
 
 (define-rpc (feed-refresh-all : Int64)
+  (domain:feed-refresh-all))
+
+(define (domain:feed-refresh-all)
   (for/sum ([f (in-list (feed-all))])
-    (feed-refresh (hash-ref f 'id))))
+    (domain:feed-refresh (hash-ref f 'id))))
 
 ;; Curated discovery catalog. Rows:
 ;;   (id category title description url homepage added)
@@ -132,6 +191,9 @@
 ;; exists, so hosts can gray the entry out. The catalog never
 ;; auto-subscribes; adding goes through the normal feed-add.
 (define-rpc (catalog-list : (List (List String)))
+  (domain:catalog-list))
+
+(define (domain:catalog-list)
   (define subscribed-urls
     (list->set (map (lambda (f) (string-trim (hash-ref f 'url ""))) (feed-all))))
   (for/list ([e (in-list (catalog-entries))])
@@ -151,6 +213,9 @@
 ;;   id is "itunes:<trackId>"; category slot = genre; description = artist.
 ;; Adding a result goes through the normal feed-add, like the catalog.
 (define-rpc (catalog-search [query String] : (List (List String)))
+  (domain:catalog-search query))
+
+(define (domain:catalog-search query)
   (define subscribed-urls
     (list->set (map (lambda (f) (string-trim (hash-ref f 'url ""))) (feed-all))))
   (define results
@@ -174,6 +239,9 @@
 ;; Newest first, capped at peek-limit rows; enclosure-url is what
 ;; preview-audio downloads.
 (define-rpc (feed-peek [url String] : (List (List String)))
+  (domain:feed-peek url))
+
+(define (domain:feed-peek url)
   (peek-rows (fetch-feed (string-trim url))))
 
 ;; Download one preview enclosure into the audio cache (id preview-<sha>)
@@ -181,6 +249,9 @@
 ;; previews. Blocks until the transfer finishes; hosts call it on a worker
 ;; and show a busy state. Repeated calls hit the cache.
 (define-rpc (preview-audio [enclosure-url String] : String)
+  (domain:preview-audio enclosure-url))
+
+(define (domain:preview-audio enclosure-url)
   (ensure-preview-audio! enclosure-url))
 
 ;; ---- episodes -------------------------------------------------------------------
@@ -201,6 +272,9 @@
         (hash-ref e 'description "")))
 
 (define-rpc (episode-list [feed-id String] : (List (List String)))
+  (domain:episode-list feed-id))
+
+(define (domain:episode-list feed-id)
   (for/list ([e (in-list (episodes-for-feed feed-id))])
     (episode-row e)))
 
@@ -211,6 +285,9 @@
 ;; cards with show title and artwork in one round trip:
 ;;   (feed-id feed-title feed-artwork <episode-list row…>)
 (define-rpc (episode-recent : (List (List String)))
+  (domain:episode-recent))
+
+(define (domain:episode-recent)
   (for/list ([e (in-list (recent-episodes))])
     (define f (feed-get (hash-ref e 'feed-id)))
     (list* (hash-ref e 'feed-id "")
@@ -219,6 +296,9 @@
            (episode-row e))))
 
 (define-rpc (episode-download [id String] : String)
+  (domain:episode-download id))
+
+(define (domain:episode-download id)
   (define e (episode-get id))
   (unless e (error 'episode-download "no such episode: ~a" id))
   (job-start! (current-jobs) "download" id
@@ -226,32 +306,44 @@
                 (ensure-audio! e (lambda (d t) (progress 50 "downloading"))))))
 
 (define-rpc (episode-transcribe [id String] : String)
+  (domain:episode-transcribe id))
+
+(define (domain:episode-transcribe id)
   (define e (episode-get id))
   (unless e (error 'episode-transcribe "no such episode: ~a" id))
   (job-start! (current-jobs) "transcribe" id
               (lambda (progress)
                 (define n (run-transcribe! (cfg!) e
                                            (lambda (p m) (progress p m))))
-                (notify (tr (lang!) 'transcribed n)))))
+                (emit-event "notify" notify (tr (lang!) 'transcribed n)))))
 
 (define-rpc (episode-translate [id String] : String)
+  (domain:episode-translate id))
+
+(define (domain:episode-translate id)
   (define e (episode-get id))
   (unless e (error 'episode-translate "no such episode: ~a" id))
   (job-start! (current-jobs) "translate" id
               (lambda (progress)
                 (define n (run-translate! (cfg!) e
                                           (lambda (p m) (progress p m))))
-                (notify (tr (lang!) 'translated n)))))
+                (emit-event "notify" notify (tr (lang!) 'translated n)))))
 
 (define-rpc (episode-summarize [id String] : String)
+  (domain:episode-summarize id))
+
+(define (domain:episode-summarize id)
   (define e (episode-get id))
   (unless e (error 'episode-summarize "no such episode: ~a" id))
   (job-start! (current-jobs) "summarize" id
               (lambda (progress)
                 (run-summarize! (cfg!) e (lambda (p m) (progress p m)))
-                (notify (tr (lang!) 'summarized)))))
+                (emit-event "notify" notify (tr (lang!) 'summarized)))))
 
 (define-rpc (episode-remove-audio [id String] : Bool)
+  (domain:episode-remove-audio id))
+
+(define (domain:episode-remove-audio id)
   (define e (episode-get id))
   (and e
        (let ([p (hash-ref e 'downloaded-path #f)])
@@ -264,16 +356,22 @@
 ;; summarize as a single job; finished stages are skipped, so re-running
 ;; after a failure only pays for the missing pieces.
 (define-rpc (episode-pipeline [id String] : String)
+  (domain:episode-pipeline id))
+
+(define (domain:episode-pipeline id)
   (define e (episode-get id))
   (unless e (error 'episode-pipeline "no such episode: ~a" id))
   (job-start! (current-jobs) "pipeline" id
               (lambda (progress)
                 (run-pipeline! (cfg!) e (lambda (p m) (progress p m)))
-                (notify (tr (lang!) 'pipelined)))))
+                (emit-event "notify" notify (tr (lang!) 'pipelined)))))
 
 ;; What a pipeline run would cost (sentence/char counts for the BYOK bill).
 ;; Returns a JSON object; empty string when the episode does not exist.
 (define-rpc (episode-estimate [id String] : String)
+  (domain:episode-estimate id))
+
+(define (domain:episode-estimate id)
   (define e (episode-get id))
   (if e
       (jsexpr->string (estimate-episode (cfg!) e))
@@ -282,6 +380,9 @@
 ;; Mark played / unplayed. Unplayed also resets the position, matching what
 ;; a listener expects from "mark as new".
 (define-rpc (episode-set-done [id String] [done String] : Bool)
+  (domain:episode-set-done id done))
+
+(define (domain:episode-set-done id done)
   (and (episode-get id)
        (let ([done? (member (string-trim done) '("1" "true"))])
          (episode-set-done! id done?)
@@ -291,6 +392,9 @@
 ;; The episode to reopen at launch: whichever episode last saved a real
 ;; playback position. Empty row when there is nothing to resume.
 (define-rpc (resume-last : (List String))
+  (domain:resume-last))
+
+(define (domain:resume-last)
   (define last (last-episode-get))
   (if last
       (let ([e (episode-get (hash-ref last 'episode-id))])
@@ -304,11 +408,17 @@
 ;; Chapter marks for the slider (Podcasting 2.0 chapters JSON), cached on
 ;; disk; empty when the episode carries no chapters pointer.
 (define-rpc (episode-chapters [id String] : (List (List String)))
+  (domain:episode-chapters id))
+
+(define (domain:episode-chapters id)
   (for/list ([c (in-list (chapters-load! id))])
     (list (format "~a" (hash-ref c 'start))
           (hash-ref c 'title ""))))
 
 (define-rpc (episode-transcript [id String] : (List (List String)))
+  (domain:episode-transcript id))
+
+(define (domain:episode-transcript id)
   (define t (transcript-load id))
   (if t
       (let ([segs (hash-ref t 'segments '())]
@@ -321,6 +431,9 @@
       '()))
 
 (define-rpc (episode-summary [id String] : String)
+  (domain:episode-summary id))
+
+(define (domain:episode-summary id)
   (define t (transcript-load id))
   (define s (and t (summary-normalize (hash-ref t 'summary #f))))
   (if s
@@ -328,6 +441,9 @@
       ""))
 
 (define-rpc (position-save [id String] [seconds String] [done String] : Bool)
+  (domain:position-save id seconds done))
+
+(define (domain:position-save id seconds done)
   (and (episode-get id)
        (begin
          (episode-set-position! id (or (string->number seconds) 0))
@@ -337,6 +453,9 @@
 ;; ---- jobs -----------------------------------------------------------------------
 
 (define-rpc (job-status [job-id String] : String)
+  (domain:job-status job-id))
+
+(define (domain:job-status job-id)
   (define j (job-get (current-jobs) job-id))
   (if j (jsexpr->string j) ""))
 
@@ -345,6 +464,9 @@
 ;; "cancelling" forever. The stage records "cancelled" and no further batch
 ;; is billed.
 (define-rpc (job-cancel [job-id String] : Bool)
+  (domain:job-cancel job-id))
+
+(define (domain:job-cancel job-id)
   (and (job-cancel! (current-jobs) job-id) #t))
 
 ;; ---- settings ----------------------------------------------------------------------
@@ -368,12 +490,18 @@
            (config-description key))]))
 
 (define-rpc (settings-list : (List (List String)))
+  (domain:settings-list))
+
+(define (domain:settings-list)
   (for/list ([key (in-list (config-user-keys))])
     (settings-row key)))
 
 ;; Where the credential actually lives, so the UI can be honest about a
 ;; file fallback instead of calling every store "secure".
 (define-rpc (security-status : String)
+  (domain:security-status))
+
+(define (domain:security-status)
   (define c (config!)
         )
   (define backend (config-secret-backend c))
@@ -385,9 +513,15 @@
 
 ;; Settings "Test connection": lists models without billing tokens.
 (define-rpc (ai-test : String)
+  (domain:ai-test))
+
+(define (domain:ai-test)
   (jsexpr->string (probe-provider (cfg!))))
 
 (define-rpc (settings-set [key String] [value String] : Bool)
+  (domain:settings-set key value))
+
+(define (domain:settings-set key value)
   (define c (config!))
   (unless (member key (config-keys))
     (error 'settings-set "unknown setting: ~a" key))
@@ -412,9 +546,9 @@
 ;; record so hosts never parse localized strings; start-download runs the
 ;; transfer on a backend worker thread and hosts poll update-state.
 
-(define (update-check->record result)
+(define (update-check->fields result)
   (define (opt key) (nullable (hash-ref result key #f)))
-  (UpdateCheck
+  (list
    (hash-ref result 'status "error")
    (opt 'message)
    (hash-ref result 'currentVersion app-version)
@@ -427,27 +561,36 @@
 ;; Never raises: network/manifest failures surface as status "error" so a
 ;; headless check can't take the host down with it.
 (define-rpc (update-check : UpdateCheck)
+  (apply UpdateCheck (domain:update-check)))
+
+(define (domain:update-check)
   (with-handlers
       ([exn:fail?
         (lambda (e)
-          (UpdateCheck "error" (nullable (exn-message e)) app-version
+          (list "error" (nullable (exn-message e)) app-version
                        (void) (void) (void) (void) (void)))])
     (define result (upd:perform-check!))
     (when (equal? (hash-ref result 'status #f) "available")
-      (update-available (hash-ref result 'availableVersion app-version)))
-    (update-check->record result)))
+      (emit-event "update-available" update-available (hash-ref result 'availableVersion app-version)))
+    (update-check->fields result)))
 
 ;; Runs on a backend worker thread; the host follows progress via
 ;; update-state. Never raises: failures surface through the state's phase.
 (define-rpc (start-download : Void)
+  (domain:start-download))
+
+(define (domain:start-download)
   (with-handlers
       ([exn:fail? (lambda (e) (upd:set-update-error! (exn-message e)))])
     (upd:start-download! (data-dir)))
   (void))
 
 (define-rpc (update-state : UpdateState)
+  (apply UpdateState (domain:update-state)))
+
+(define (domain:update-state)
   (define s (upd:update-state-snapshot))
-  (UpdateState
+  (list
    (hash-ref s 'phase "idle")
    (hash-ref s 'percent 0)
    (nullable (hash-ref s 'message #f))
@@ -455,21 +598,24 @@
    (nullable (hash-ref s 'availableVersion #f))))
 
 (define-rpc (open-releases : Void)
-  (open-url upd:releases-page)
+  (domain:open-releases))
+
+(define (domain:open-releases)
+  (emit-event "open-url" open-url upd:releases-page)
   (void))
 
 ;; ---- lifecycle --------------------------------------------------------------------------
 
-(define (init-runtime!)
+(define (init-runtime! [direct? #f])
   (ensure-data-dir!)
   (define mgr (make-config-manager))
   (define jobs (make-job-manager
                 (lambda (job-id kind pct message)
-                  (job-progress (list job-id kind (~a pct) message)))))
+                  (emit-event "job-progress" job-progress (list job-id kind (~a pct) message)))))
   (library-load!)
   (current-config mgr)
   (current-jobs jobs)
-  (state-set! version app-version))
+  (unless direct? (state-set! version app-version)))
 
 (define (start in-fd out-fd)
   (init-runtime!)
@@ -482,3 +628,64 @@
 (define (start/ports in-port out-port)
   (init-runtime!)
   (serve in-port out-port))
+
+
+;; Direct host runtime: capture initialized parameters once; every request
+;; and its worker threads inherit the same library/config/job context.
+(define direct-lock (make-semaphore 1))
+(define (start-direct! sink)
+  (call-with-semaphore direct-lock
+    (lambda ()
+      (unless (unbox direct-context)
+        (parameterize ([current-event-sink sink])
+          (init-runtime! #t)
+          (set-box! direct-context (current-parameterization)))))))
+
+(define (direct-call name . args)
+  (with-handlers ([exn:fail? (lambda (e) (values #f (exn-message e)))])
+    (call-with-semaphore direct-lock
+      (lambda ()
+        (unless (unbox direct-context) (error 'direct-call "runtime not initialized"))
+        (call-with-parameterization (unbox direct-context)
+          (lambda ()
+            (define result
+              (case (if (symbol? name) name (string->symbol name))
+                [(health) (apply domain:health args)]
+                [(feed-add) (apply domain:feed-add args)]
+                [(feed-remove) (apply domain:feed-remove args)]
+                [(feed-list) (apply domain:feed-list args)]
+                [(feed-refresh) (apply domain:feed-refresh args)]
+                [(feed-refresh-all) (apply domain:feed-refresh-all args)]
+                [(catalog-list) (apply domain:catalog-list args)]
+                [(catalog-search) (apply domain:catalog-search args)]
+                [(feed-peek) (apply domain:feed-peek args)]
+                [(preview-audio) (apply domain:preview-audio args)]
+                [(episode-list) (apply domain:episode-list args)]
+                [(episode-recent) (apply domain:episode-recent args)]
+                [(episode-download) (apply domain:episode-download args)]
+                [(episode-transcribe) (apply domain:episode-transcribe args)]
+                [(episode-translate) (apply domain:episode-translate args)]
+                [(episode-summarize) (apply domain:episode-summarize args)]
+                [(episode-remove-audio) (apply domain:episode-remove-audio args)]
+                [(episode-pipeline) (apply domain:episode-pipeline args)]
+                [(episode-estimate) (apply domain:episode-estimate args)]
+                [(episode-set-done) (apply domain:episode-set-done args)]
+                [(resume-last) (apply domain:resume-last args)]
+                [(episode-chapters) (apply domain:episode-chapters args)]
+                [(episode-transcript) (apply domain:episode-transcript args)]
+                [(episode-summary) (apply domain:episode-summary args)]
+                [(position-save) (apply domain:position-save args)]
+                [(job-status) (apply domain:job-status args)]
+                [(job-cancel) (apply domain:job-cancel args)]
+                [(settings-list) (apply domain:settings-list args)]
+                [(security-status) (apply domain:security-status args)]
+                [(ai-test) (apply domain:ai-test args)]
+                [(settings-set) (apply domain:settings-set args)]
+                [(update-check) (apply domain:update-check args)]
+                [(start-download) (apply domain:start-download args)]
+                [(update-state) (apply domain:update-state args)]
+                [(open-releases) (apply domain:open-releases args)]
+                [else (error 'direct-call "unknown operation")]))
+            ;; Domain operations return plain values, including ordered
+            ;; update DTO fields. Only legacy RPC wrappers construct records.
+            (values result #f)))))))
