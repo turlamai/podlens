@@ -5,6 +5,7 @@
 (require rivet/backend
          racket/match
          "domain.rkt"
+         (only-in "core/paths.rkt" ensure-data-dir!)
          (only-in "schema.rkt" UpdateCheck UpdateState))
 
 (provide start start/ports
