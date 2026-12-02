@@ -108,10 +108,10 @@
       (bus-broadcast! bus (string->symbol name) (json-safe data))]
      [_ (bus-broadcast! bus 'engine-event (json-safe payload))]))
 
-;; ---- typed RPC surface (1:1 with rivet-schema.json) ----------------------
+;; ---- typed RPC surface (1:1 with backend/domain-contract.json) ----------------------
 ;; Structured DTOs (records/lists) ride GValue at the transport boundary;
 ;; their shapes are enforced by the schema-driven codec, and the surface
-;; gate keeps names/arity/scalar types aligned with rivet-schema.json.
+;; gate keeps names/arity/scalar types aligned with backend/domain-contract.json.
 
 (define-api-routes api-typed
   ;; health
@@ -648,7 +648,7 @@
 (define (start-engine!)
   (unless engine-started?
     (engine:start-direct! relay-engine-event!)
-    (set-rvt1-call! engine:direct-call)
+    (set-domain-call! engine:direct-call)
     (set! engine-started? #t)))
 
 (module+ main
