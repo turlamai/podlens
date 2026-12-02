@@ -45,14 +45,12 @@
                   [data-dir podlens-data-dir]
                   [audio-dir podlens-audio-dir]) ; engine data home
          "../racket/version.rkt"
-         ;; Static require: registration happens at load time AND raco exe
-         ;; embeds the engine for packaged builds (a runtime dynamic-require
-         ;; cannot resolve source paths inside the distribution).
-         (prefix-in engine: "../racket/backend.rkt")
+         ;; Static require embeds the transport-neutral domain in packaged builds.
+         (prefix-in engine: "../racket/domain.rkt")
          "wire-codec.rkt")
 
 ;; The route list schema tooling reads (glaze.rktd points here).
-;; start-engine! wires the codec to the in-process RVT1 transport — the
+;; start-engine! wires the codec to the direct domain dispatcher — the
 ;; app entry and the real-window verifier both call it; schema checks
 ;; load this module without starting anything.
 (provide api start-engine!
