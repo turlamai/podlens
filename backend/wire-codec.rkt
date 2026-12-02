@@ -3,7 +3,7 @@
 ;; PodLens domain JSON adapter.
 ;; The independent domain contract defines argument types, positional
 ;; record fields and optional values. The production Glaze host dispatches
-;; directly to domain.rkt; the legacy wire transport is only a test adapter.
+;; directly to domain.rkt.
 ;; JSON names and DTO shapes remain compatible with existing clients.
 
 (require glaze/api      ; exn:fail:glaze:bad-param — message passes both carriers
@@ -144,10 +144,7 @@
 (define (set-domain-call! proc)
   (set-box! domain-call-box proc))
 
-;; Compatibility name for the legacy adapter regression test only.
-(define set-rvt1-call! set-domain-call!)
-
-(provide set-domain-call! set-rvt1-call!)
+(provide set-domain-call!)
 
 (define (rpc/json name args)
   (define spec (rpc-spec name))
