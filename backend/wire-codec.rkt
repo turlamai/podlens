@@ -1,17 +1,10 @@
 #lang racket/base
 
-;; Schema-driven JSON <-> RVT1 wire codec (#63).
-;;
-;; rivet-schema.json stays the single source of the RPC contract: record
-;; field order, optional void-encoding and list element types all come
-;; from that file at load time — nothing here hardcodes a DTO shape. The
-;; web side speaks camelCase JSON objects; RVT1 speaks field-ordered
-;; lists with (void) for absent optionals. This module is the only place
-;; the two representations meet.
-;;
-;; The engine itself (racket/podlens) is untouched: the adapter drives the
-;; production backend module over real RVT1 frames (backend/rvt1.rkt),
-;; exactly the path racket/tests/backend-wire-test.rkt exercises.
+;; PodLens domain JSON adapter.
+;; The independent domain contract defines argument types, positional
+;; record fields and optional values. The production Glaze host dispatches
+;; directly to domain.rkt; the legacy wire transport is only a test adapter.
+;; JSON names and DTO shapes remain compatible with existing clients.
 
 (require glaze/api      ; exn:fail:glaze:bad-param — message passes both carriers
          json
@@ -26,7 +19,7 @@
          wire->json
          rpc/json)
 
-(define-runtime-path schema-path "../rivet-schema.json")
+(define-runtime-path schema-path "domain-contract.json")
 
 (define schema
   (call-with-input-file schema-path read-json))
@@ -161,7 +154,7 @@
       (json->wire (hash-ref args key 'null) (hash-ref a 'type))))
   (define call (unbox rvt1-call-box))
   (unless call
-    (error 'rpc/json "RVT1 transport not started"))
+    (error 'rpc/json "Domain dispatcher not started"))
   (define-values (result err) (apply call name wire-args))
   (when err
     ;; The engine's message is the user-facing message (save-lifecycle
