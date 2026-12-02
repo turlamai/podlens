@@ -6,7 +6,6 @@
 ;; (OpenAI, Groq, DeepSeek, SiliconFlow, Ollama, …).
 
 (require json
-         net/http-client
          racket/file
          racket/format
          racket/path
@@ -139,30 +138,9 @@
   parsed)
 
 (define (request-multipart url body boundary headers)
-  (define-values (ssl? host port path) (split-url url))
-  (define conn
-    (parameterize ([current-custodian
-                    (or (current-request-custodian) (current-custodian))])
-      (http-conn-open host #:ssl? ssl? #:port port)))
-  (define (close-conn)
-    (with-handlers ([exn:fail? void]) (http-conn-close! conn)))
-  (register-cancel-hook! close-conn)
-  (dynamic-wind
-   void
-   (lambda ()
-     (define-values (status resp-headers body-port)
-       (http-conn-sendrecv! conn path
-                            #:method "POST"
-                            #:headers (append headers
-                                              (list (format "User-Agent: ~a" http-user-agent)
-                                                    (format "Content-Type: multipart/form-data; boundary=~a" boundary)
-                                                    "Connection: close"))
-                            #:data body))
-     (define hs (headers->strings resp-headers))
-     (define out (port->bytes body-port))
-     (close-input-port body-port)
-     (values (status-code status) hs out))
-   close-conn))
+  (http-post-bytes url body
+                   (format "multipart/form-data; boundary=~a" boundary)
+                   headers))
 
 (define (raise-api-error who code resp)
   (define msg
