@@ -546,9 +546,9 @@
 ;; record so hosts never parse localized strings; start-download runs the
 ;; transfer on a backend worker thread and hosts poll update-state.
 
-(define (update-check->record result)
+(define (update-check->fields result)
   (define (opt key) (nullable (hash-ref result key #f)))
-  (UpdateCheck
+  (list
    (hash-ref result 'status "error")
    (opt 'message)
    (hash-ref result 'currentVersion app-version)
@@ -561,18 +561,18 @@
 ;; Never raises: network/manifest failures surface as status "error" so a
 ;; headless check can't take the host down with it.
 (define-rpc (update-check : UpdateCheck)
-  (domain:update-check))
+  (apply UpdateCheck (domain:update-check)))
 
 (define (domain:update-check)
   (with-handlers
       ([exn:fail?
         (lambda (e)
-          (UpdateCheck "error" (nullable (exn-message e)) app-version
+          (list "error" (nullable (exn-message e)) app-version
                        (void) (void) (void) (void) (void)))])
     (define result (upd:perform-check!))
     (when (equal? (hash-ref result 'status #f) "available")
       (emit-event "update-available" update-available (hash-ref result 'availableVersion app-version)))
-    (update-check->record result)))
+    (update-check->fields result)))
 
 ;; Runs on a backend worker thread; the host follows progress via
 ;; update-state. Never raises: failures surface through the state's phase.
@@ -586,11 +586,11 @@
   (void))
 
 (define-rpc (update-state : UpdateState)
-  (domain:update-state))
+  (apply UpdateState (domain:update-state)))
 
 (define (domain:update-state)
   (define s (upd:update-state-snapshot))
-  (UpdateState
+  (list
    (hash-ref s 'phase "idle")
    (hash-ref s 'percent 0)
    (nullable (hash-ref s 'message #f))
@@ -686,8 +686,6 @@
                 [(update-state) (apply domain:update-state args)]
                 [(open-releases) (apply domain:open-releases args)]
                 [else (error 'direct-call "unknown operation")]))
-            ;; The existing DTO codec consumes positional record fields.
-            (values (if (member name '("update-check" "update-state" update-check update-state))
-                        (cdr (vector->list (struct->vector result)))
-                        result)
-                    #f)))))))
+            ;; Domain operations return plain values, including ordered
+            ;; update DTO fields. Only legacy RPC wrappers construct records.
+            (values result #f)))))))
