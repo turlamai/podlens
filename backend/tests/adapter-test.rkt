@@ -126,4 +126,19 @@
 (check-equal? (tr "en" 'tray-quit) "Quit PodLens")
 )
 
+;; The production carrier now calls the engine directly, not over RVT1.
+;; Exercise the same codec with both paths to catch DTO and scalar drift.
+(define wire-update-state (rpc/json "update-state" (hasheq)))
+(define wire-health (rpc/json "health" (hasheq)))
+(engine:start-direct! (lambda args (void)))
+(set-rvt1-call! engine:direct-call)
+(test-case "direct production transport preserves RPC contract"
+  (check-equal? (rpc/json "update-state" (hasheq)) wire-update-state)
+  (check-equal? (rpc/json "health" (hasheq)) wire-health)
+  (check-equal? (rpc/json "feed-list" (hasheq)) '())
+  (check-equal? (rpc/json "episode-recent" (hasheq)) '())
+  (check-equal? (rpc/json "open-releases" (hasheq)) 'null)
+  (check-exn exn:fail:glaze:bad-param?
+             (lambda () (rpc/json "settings-set" (hasheq 'key "no-such-key" 'value "x")))))
+
 (displayln "adapter contract test: all checks passed")
