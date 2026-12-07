@@ -252,11 +252,13 @@
         (when old-ref (secret-delete! old-ref old-backend))
         secret-value-mask]
        [else
-        (when old-ref (secret-delete! old-ref old-backend))
+        ;; Commit removal of the active reference before deleting the secret.
+        ;; A failed configuration write must leave the previous key usable.
         (hash-remove! h 'api-key)
         (hash-remove! h 'api-key-ref)
         (hash-remove! h 'api-key-store)
         (save-hash-unlocked! mgr h)
+        (when old-ref (secret-delete! old-ref old-backend))
         ""]))))
 
 (define (config-secret-backend mgr)
