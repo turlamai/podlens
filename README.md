@@ -85,7 +85,7 @@ PodLens is built on [glaze](https://github.com/turlamai/glaze): one shared Racke
 - Discover panel: curated catalog of classic English shows plus full-directory search (iTunes Search API, no key needed, results carry Apple's authoritative feed URLs) — nothing is ever auto-subscribed
 - Try before you subscribe: a one-click audition on every Discover card peeks the feed, caches the newest episode's audio and plays it outside your library (`feed-peek` / `preview-audio`; CLI: `peek`, `preview`)
 - Bring-your-own-key: OpenAI, DeepSeek, Groq, SiliconFlow, Ollama, any OpenAI-compatible endpoint
-- **Credential hygiene**: the key lives in the OS vault (macOS Keychain / Windows DPAPI / Linux Secret Service) with an owner-only file fallback, never in config.json or CLI output; Settings can test the saved connection without billing tokens
+- **Credential hygiene**: the key lives in the OS vault (macOS Keychain / Windows Credential Manager / Linux Secret Service); Windows migrates legacy DPAPI and file credentials without a new plaintext fallback, never in config.json or CLI output; Settings can test the saved connection without billing tokens
 - Agent-friendly CLI over the same core (`add`, `episodes`, `pipeline`,
   `estimate`, `transcribe`, `translate`, `summarize`, `show`, `export`,
   `find`, `done`, `search`, `peek`, `preview`, `--json`, exit codes 0/1/2)
