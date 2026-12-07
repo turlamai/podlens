@@ -7,7 +7,8 @@
          racket/file
          racket/string
          (file "../racket/core/config.rkt")
-         (file "../racket/core/paths.rkt"))
+         (file "../racket/core/paths.rkt")
+         (file "../racket/core/secrets.rkt"))
 
 (putenv "PODLENS_DATA_DIR" (path->string (make-temporary-file "podlens-test~a" 'directory)))
 ;; Never touch a real OS vault in tests.
@@ -133,3 +134,40 @@
     (lambda ()
       (putenv "PODLENS_DATA_DIR" old-data)
       (delete-directory/files dir))))
+
+;; Exercise the real Windows vault only with disposable synthetic accounts.
+(when (eq? (system-type 'os) 'windows)
+  (test-case "Windows migrates legacy file to isolated native credentials"
+    (define dir (make-temporary-file "podlens-native~a" 'directory))
+    (define other (make-temporary-file "podlens-other~a" 'directory))
+    (define old-data (getenv "PODLENS_DATA_DIR"))
+    (define native-ref #f)
+    (dynamic-wind
+      (lambda () (putenv "PODLENS_DATA_DIR" (path->string dir)))
+      (lambda ()
+        (define legacy (make-config-manager))
+        (config-set! legacy 'api-key "synthetic-native-key")
+        (define old-ref (hash-ref (call-with-input-file (config-path) read-json) 'api-key-ref))
+        (parameterize ([secret-backend-override 'wincred])
+          (define migrated (make-config-manager))
+          (set! native-ref (hash-ref (call-with-input-file (config-path) read-json) 'api-key-ref))
+          (check-not-equal? native-ref old-ref)
+          (check-equal? (config-secret-backend migrated) 'wincred)
+          (check-equal? (config-get migrated 'api-key) "synthetic-native-key")
+          (check-false (secret-load old-ref 'file))
+          (dynamic-wind
+            (lambda () (putenv "PODLENS_DATA_DIR" (path->string other)))
+            (lambda () (check-false (secret-load native-ref 'wincred)))
+            (lambda () (putenv "PODLENS_DATA_DIR" (path->string dir))))
+          (config-set! migrated 'api-key "")
+          (check-false (secret-load native-ref 'wincred))
+          (check-false (config-api-configured? (make-config-manager)))))
+      (lambda ()
+        (putenv "PODLENS_DATA_DIR" (path->string dir))
+        (dynamic-wind
+          void
+          (lambda () (when native-ref (secret-delete! native-ref 'wincred)))
+          (lambda ()
+            (putenv "PODLENS_DATA_DIR" old-data)
+            (delete-directory/files dir)
+            (delete-directory/files other)))))))
