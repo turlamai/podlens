@@ -94,3 +94,42 @@
   (define raw (file->string (config-path)))
   (check-false (string-contains? raw "api-key-ref"))
   (check-false (string-contains? raw "sk-remove-me")))
+
+(test-case "failed config commit preserves old key and cleans replacement"
+  (config-set! mgr 'api-key "synthetic-original")
+  (define original (file->bytes (config-path)))
+  (define before (directory-list (secrets-dir)))
+  ;; The atomic writer stages config.json.tmp; a directory at that path
+  ;; causes a deterministic failure on all platforms, even under admin.
+  (define blocker (string->path (string-append (path->string (config-path)) ".tmp")))
+  (dynamic-wind
+    (lambda () (make-directory blocker))
+    (lambda ()
+      (check-exn exn:fail? (lambda () (config-set! mgr 'api-key "synthetic-replacement")))
+      (check-equal? (file->bytes (config-path)) original)
+      (check-equal? (config-get mgr 'api-key) "synthetic-original")
+      (check-equal? (directory-list (secrets-dir)) before)
+      (check-exn exn:fail? (lambda () (config-set! mgr 'api-key "")))
+      (check-equal? (file->bytes (config-path)) original)
+      (check-equal? (config-get mgr 'api-key) "synthetic-original"))
+    (lambda () (delete-directory blocker)))
+  (config-set! mgr 'api-key "")
+  (check-false (config-api-configured? mgr)))
+
+(test-case "failed plaintext migration retains original config"
+  (define dir (make-temporary-file "podlens-rollback~a" 'directory))
+  (define old-data (getenv "PODLENS_DATA_DIR"))
+  (dynamic-wind
+    (lambda () (putenv "PODLENS_DATA_DIR" (path->string dir)))
+    (lambda ()
+      (define config-file (config-path))
+      (call-with-output-file config-file
+        (lambda (out) (write-json (hasheq 'api-key "synthetic-legacy") out)))
+      (define original (file->bytes config-file))
+      (make-directory (build-path dir "config.json.tmp"))
+      (check-exn exn:fail? (lambda () (make-config-manager)))
+      (check-equal? (file->bytes config-file) original)
+      (check-equal? (directory-list (secrets-dir)) '()))
+    (lambda ()
+      (putenv "PODLENS_DATA_DIR" old-data)
+      (delete-directory/files dir))))
