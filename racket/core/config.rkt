@@ -224,11 +224,11 @@
         (define ref (secret-ref))
         (define backend (secret-store! ref v))
         ;; Only drop the previous secret after the new one is safely stored.
-        (when old-ref (secret-delete! old-ref old-backend))
         (hash-remove! h 'api-key)
         (hash-set! h 'api-key-ref ref)
         (hash-set! h 'api-key-store (symbol->string backend))
         (save-hash-unlocked! mgr h)
+        (when old-ref (secret-delete! old-ref old-backend))
         secret-value-mask]
        [else
         (when old-ref (secret-delete! old-ref old-backend))
