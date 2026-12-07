@@ -79,7 +79,7 @@ PodLens 基于 [glaze](https://github.com/turlamai/glaze) 构建：一个共享�
 - 「发现」面板：经典英文播客精选目录 + 全目录搜索（iTunes Search API，无需密钥，结果自带 Apple 权威 feed 地址）——绝不自动订阅
 - 先试听再订阅：发现页每张卡片一键试听最新单集——只拉取 feed、缓存试听音频，不入库不订阅（`feed-peek` / `preview-audio`；CLI 对应 `peek`、`preview`）
 - 自带 key（BYOK）：OpenAI、DeepSeek、Groq、SiliconFlow、Ollama，任意 OpenAI 兼容端点
-- **密钥卫生**：key 存放在系统安全存储（macOS Keychain / Windows DPAPI / Linux Secret Service），不可用时回退为仅本人可读文件；不会写入 config.json 或 CLI 输出。设置页可在不消耗 token 的情况下检查连接
+- **密钥卫生**：key 存放在系统安全存储（macOS Keychain / Windows Credential Manager / Linux Secret Service）；Windows 自动迁移旧 DPAPI 和文件凭据，原生存储失败时不再新建明文回退文件；不会写入 config.json 或 CLI 输出。设置页可在不消耗 token 的情况下检查连接
 - agent 友好的 CLI，与 GUI 共用同一核心（`add`、`episodes`、`pipeline`、
   `estimate`、`transcribe`、`translate`、`summarize`、`show`、`export`、
   `find`、`done`、`search`、`peek`、`preview`、`--json`、退出码 0/1/2）
