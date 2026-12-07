@@ -306,34 +306,39 @@
         'file)))
 
 (define (secret-load ref [backend #f])
-  (define candidates
-    (if backend
-        (if (eq? backend 'wincred) '(wincred) (list backend 'file))
-        (if (eq? (secret-backend) 'wincred) '(wincred) (list (secret-backend) 'file))))
-  (for/first ([b (in-list candidates)]
-              #:when (memq b '(keychain dpapi wincred secret-service file))
-              #:do [(define value
-                      (with-handlers ([exn:fail? (lambda (_) #f)])
-                        (case b
-                          [(keychain) (keychain-load ref)]
-                          [(dpapi) (dpapi-load ref)]
-                          [(wincred) (wincred-load ref)]
-                          [(secret-service) (secret-service-load ref)]
-                          [else (file-load ref)])))]
-              #:when (and value (non-empty-string? value)))
-    value))
+  (define selected (or backend (secret-backend)))
+  ;; Native failures are not missing values; do not consult a stale file.
+  (if (eq? selected 'wincred)
+      (wincred-load ref)
+      (for/first ([b (in-list (list selected 'file))]
+                  #:when (memq b '(keychain dpapi secret-service file))
+                  #:do [(define value
+                          (with-handlers ([exn:fail? (lambda (_) #f)])
+                            (case b
+                              [(keychain) (keychain-load ref)]
+                              [(dpapi) (dpapi-load ref)]
+                              [(secret-service) (secret-service-load ref)]
+                              [else (file-load ref)])))]
+                  #:when (and value (non-empty-string? value)))
+        value)))
 
 (define (secret-delete! ref [backend #f])
-  (with-handlers ([exn:fail? void])
-    (case (or backend (secret-backend))
-      [(keychain) (keychain-delete! ref)]
-      [(dpapi) (dpapi-delete! ref)]
-      [(wincred) (wincred-delete! ref)]
-      [(secret-service) (secret-service-delete! ref)]
-      [else (void)]))
-  ;; A migration may have left a fallback file even when the preferred
-  ;; backend is a vault; remove both so "remove key" really removes it.
-  (file-delete! ref)
+  (define selected (or backend (secret-backend)))
+  (cond
+    [(eq? selected 'wincred)
+     ;; Remove stale fallback before deleting the authoritative credential.
+     ;; Propagate native failures so callers never report a false success.
+     (define fallback (secret-file-path ref "secret"))
+     (when (file-exists? fallback) (delete-file fallback))
+     (wincred-delete! ref)]
+    [else
+     (with-handlers ([exn:fail? void])
+       (case selected
+         [(keychain) (keychain-delete! ref)]
+         [(dpapi) (dpapi-delete! ref)]
+         [(secret-service) (secret-service-delete! ref)]
+         [else (void)]))
+     (file-delete! ref)])
   (void))
 
 ;; How many secret files exist — used by doctor/diagnostics without ever
