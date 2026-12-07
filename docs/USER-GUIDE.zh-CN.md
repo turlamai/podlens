@@ -27,7 +27,7 @@
 
 数据默认在 ~/.podlens：config.json、library.json、audio/、transcripts/。退出后再备份。
 
-API key 不会写入 config.json。从旧版本升级后首次启动时，原先的明文密钥会被迁移到系统安全存储（macOS Keychain、Windows DPAPI 或 Linux Secret Service），config.json 只保留一个不透明引用。系统安全存储不可用时，密钥保存在 `secrets/` 下仅本人可读的文件中，设置页会明确提示。因此备份 config.json 不等于备份密钥：换机恢复后请在设置里重新输入，或通过系统安全存储恢复。不要把 `secrets/` 放进共享备份；密钥一旦泄露应尽快轮换。
+API key 不会写入 config.json。从旧版本升级后首次启动时，原先的明文密钥会被迁移到系统安全存储（macOS Keychain、Windows Credential Manager 或 Linux Secret Service），config.json 只保留一个不透明引用。Windows 在原生存储读回验证和配置写入成功后迁移历史 DPAPI 及文件凭据；原生存储失败时报告错误，不新建明文回退文件。配置写入失败时保留原引用；清理失败可能残留不再被引用的旧凭据。其他平台保留原有文件回退并在设置页标注。Windows 凭据按数据目录及当前系统账户隔离。因此备份 config.json 不等于备份密钥：换机恢复后请在设置里重新输入，或通过系统安全存储恢复。不要把 `secrets/` 放进共享备份；密钥一旦泄露应尽快轮换。
 
 ## 联网、密钥与隐私
 
