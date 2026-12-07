@@ -131,8 +131,9 @@ web UI 取本地音频不加引擎 RPC：宿主路由 `GET api/audio/:id` 按 `<
   磁盘上的阶段可能仍是 running；彻底修复需把网络 I/O 移出 runtime 线程。
   证据见 `docs/VERIFICATION-0.7.5.md`（原生载体时点）。
 - BYOK key 在 macOS 走 Keychain（`security -i`，密钥不进 argv）、Windows
-  走 DPAPI、Linux 走 secret-tool；都不可用时才降到 0600 文件，并在
-  设置页明确标注。CLI 与日志只显示掩码。
+  走 Credential Manager、Linux 走 secret-tool；Windows 仅兼容读取旧 DPAPI 和文件凭据，
+  新写入失败不得降级为明文。其他平台保留原 0600 文件回退并在设置页标注。
+  迁移需先读回校验再原子提交配置，最后清理旧凭据。CLI 与日志不得输出密钥。
 - 「最近更新/已下载」页基于 `episode-recent`（跨源、上限 200 条按更新
   时间排序）；极端老库中超出上限的已下载单集不会出现在该页。
 - macOS 构建 ad-hoc 签名（公证证书未配置），首次启动需右键打开。
