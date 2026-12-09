@@ -33,4 +33,4 @@
   (pkg-install-command #:auto #t #:no-docs #t #:skip-installed #t "crypto"))
 
 ;; Credential backend uses the same verified TLS trust sources.
-(pkg-install-command #:auto #t #:no-docs #t "https://github.com/turlamai/keyring-wincred.git#v0.1.0")
+(pkg-install-command #:auto #t #:no-docs #t "https://github.com/turlamai/keyring-wincred.git#v0.1.1")
